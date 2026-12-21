@@ -147,6 +147,10 @@ type telemetryUsageAgg struct {
 	MCPDaily     map[string][]core.TimePoint
 	ClientDaily  map[string][]core.TimePoint
 	ClientTokens map[string][]core.TimePoint
+	// ProviderDaily and ProviderHourly partition the period totals by upstream
+	// provider (the same key as Providers), e.g. DSH routes such as bai or coralbricks-sub.
+	ProviderDaily  map[string][]telemetryDayPoint
+	ProviderHourly map[string][]telemetryDayPoint
 }
 
 type usageFilter struct {

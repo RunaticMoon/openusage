@@ -283,11 +283,9 @@ func queryLanguageAgg(ctx context.Context, db *sql.DB, filter usageFilter) ([]te
 	return out, nil
 }
 
-func queryProviderAgg(ctx context.Context, db *sql.DB, filter usageFilter) ([]telemetryProviderAgg, error) {
-	usageCTE, whereArgs := dedupedUsageCTE(filter)
-	query := usageCTE + `
-		SELECT
-			COALESCE(
+// usageProviderNameSQL is the upstream provider of a usage row. It must match
+// usageUpstreamProvider, which the incremental view uses for the same key.
+const usageProviderNameSQL = `COALESCE(
 				NULLIF(TRIM(
 					COALESCE(
 						json_extract(source_payload, '$._normalized.upstream_provider'),
@@ -298,7 +296,13 @@ func queryProviderAgg(ctx context.Context, db *sql.DB, filter usageFilter) ([]te
 					)
 				), ''),
 				COALESCE(NULLIF(TRIM(provider_id), ''), 'unknown')
-			) AS provider_name,
+			)`
+
+func queryProviderAgg(ctx context.Context, db *sql.DB, filter usageFilter) ([]telemetryProviderAgg, error) {
+	usageCTE, whereArgs := dedupedUsageCTE(filter)
+	query := usageCTE + `
+		SELECT
+			` + usageProviderNameSQL + ` AS provider_name,
 			SUM(COALESCE(cost_usd, 0)) AS cost_usd,
 			SUM(COALESCE(requests, 1)) AS requests,
 			SUM(COALESCE(input_tokens, 0)) AS input_tokens,

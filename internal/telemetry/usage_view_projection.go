@@ -2,6 +2,7 @@ package telemetry
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -81,6 +82,7 @@ func applyUsageViewToSnapshotAt(snap *core.UsageSnapshot, agg *telemetryUsageAgg
 			strings.HasPrefix(key, "usage_mcp_") ||
 			strings.HasPrefix(key, "usage_client_") ||
 			strings.HasPrefix(key, "tokens_client_") ||
+			strings.HasPrefix(key, "provider_") ||
 			key == "analytics_cost" ||
 			key == "analytics_requests" ||
 			key == "analytics_tokens" || key == "analytics_work_tokens" ||
@@ -319,6 +321,10 @@ func applyUsageViewToSnapshotAt(snap *core.UsageSnapshot, agg *telemetryUsageAgg
 			snap.HourlySeries["analytics_cost_partial"] = append(snap.HourlySeries["analytics_cost_partial"], core.TimePoint{Date: hour.Day, Value: 1})
 		}
 	}
+	if !strings.EqualFold(strings.TrimSpace(snap.ProviderID), "codex") {
+		projectProviderPeriods(snap.DailySeries, agg.ProviderDaily, "", "")
+		projectProviderPeriods(snap.HourlySeries, agg.ProviderHourly, hourStart, hourEnd)
+	}
 	// Keep an absent cache observation distinct from measured zero. A mixed day
 	// exports only its measured subtotal and marks coverage explicitly.
 	for _, day := range agg.Daily {
@@ -451,4 +457,54 @@ func usageAuthoritativeCost(snap core.UsageSnapshot) float64 {
 		return *metric.Used
 	}
 	return 0
+}
+
+// projectProviderPeriods exports per-provider period totals as
+// provider_<id>_{requests,tokens,work_tokens,cached_tokens} series. Work and
+// cached exist only for buckets with a known token split; a bucket that also
+// has unknown splits is flagged by provider_<id>_token_split_partial.
+// Providers whose IDs sanitize to the same key are merged per bucket.
+func projectProviderPeriods(series map[string][]core.TimePoint, byProvider map[string][]telemetryDayPoint, from, to string) {
+	merged := make(map[string]map[string]*telemetryDayPoint)
+	for provider, points := range byProvider {
+		prefix := "provider_" + sanitizeMetricID(provider) + "_"
+		if merged[prefix] == nil {
+			merged[prefix] = make(map[string]*telemetryDayPoint)
+		}
+		for _, point := range points {
+			if (from != "" && point.Day < from) || (to != "" && point.Day > to) {
+				continue
+			}
+			bucket := merged[prefix][point.Day]
+			if bucket == nil {
+				bucket = &telemetryDayPoint{Day: point.Day}
+				merged[prefix][point.Day] = bucket
+			}
+			bucket.Requests += point.Requests
+			bucket.Tokens += point.Tokens
+			bucket.WorkTokens += point.WorkTokens
+			bucket.CachedTokens += point.CachedTokens
+			bucket.TokenSplitSamples += point.TokenSplitSamples
+			bucket.TokenSplitMissing += point.TokenSplitMissing
+		}
+	}
+	for prefix, buckets := range merged {
+		days := make([]string, 0, len(buckets))
+		for day := range buckets {
+			days = append(days, day)
+		}
+		sort.Strings(days)
+		for _, day := range days {
+			point := buckets[day]
+			series[prefix+"requests"] = append(series[prefix+"requests"], core.TimePoint{Date: day, Value: point.Requests})
+			series[prefix+"tokens"] = append(series[prefix+"tokens"], core.TimePoint{Date: day, Value: point.Tokens})
+			if point.TokenSplitSamples > 0 {
+				series[prefix+"work_tokens"] = append(series[prefix+"work_tokens"], core.TimePoint{Date: day, Value: point.WorkTokens})
+				series[prefix+"cached_tokens"] = append(series[prefix+"cached_tokens"], core.TimePoint{Date: day, Value: point.CachedTokens})
+			}
+			if point.TokenSplitMissing > 0 {
+				series[prefix+"token_split_partial"] = append(series[prefix+"token_split_partial"], core.TimePoint{Date: day, Value: 1})
+			}
+		}
+	}
 }

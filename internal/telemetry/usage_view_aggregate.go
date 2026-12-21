@@ -74,6 +74,18 @@ func loadMaterializedUsageAgg(ctx context.Context, db *sql.DB, filter usageFilte
 	if err != nil {
 		return err
 	}
+	done = trace("queryProviderPeriodTotals(daily)")
+	providerDaily, err := queryProviderPeriodTotals(ctx, db, filter, false)
+	done()
+	if err != nil {
+		return err
+	}
+	done = trace("queryProviderPeriodTotals(hourly)")
+	providerHourly, err := queryProviderPeriodTotals(ctx, db, filter, true)
+	done()
+	if err != nil {
+		return err
+	}
 	done = trace("queryDailyByDimension(model)")
 	modelDaily, err := queryDailyByDimension(ctx, db, filter, "model")
 	done()
@@ -128,5 +140,7 @@ func loadMaterializedUsageAgg(ctx context.Context, db *sql.DB, filter usageFilte
 	agg.MCPDaily = mcpDaily
 	agg.ClientDaily = clientDaily
 	agg.ClientTokens = clientTokens
+	agg.ProviderDaily = providerDaily
+	agg.ProviderHourly = providerHourly
 	return nil
 }

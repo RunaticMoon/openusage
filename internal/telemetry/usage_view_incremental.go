@@ -381,6 +381,7 @@ type usageAccumulator struct {
 	languages                                                                  map[string]float64
 	daily                                                                      map[string]*telemetryDayPoint
 	hourly                                                                     map[string]*telemetryDayPoint
+	providerDaily, providerHourly                                              map[string]map[string]*telemetryDayPoint
 	modelDaily, sourceDaily, projectDaily, mcpDaily, clientDaily, clientTokens map[string]map[string]float64
 	sourceSessions                                                             map[string]map[string]int
 	messageRefs, sessionRefs, changedFileRefs                                  map[string]int
@@ -397,7 +398,8 @@ func newUsageAccumulator(filter usageFilter) *usageAccumulator {
 		projects: make(map[string]*telemetryProjectAgg), tools: make(map[string]*telemetryToolAgg),
 		providers: make(map[string]*telemetryProviderAgg), languages: make(map[string]float64),
 		daily: make(map[string]*telemetryDayPoint), modelDaily: make(map[string]map[string]float64),
-		hourly:      make(map[string]*telemetryDayPoint),
+		hourly:        make(map[string]*telemetryDayPoint),
+		providerDaily: make(map[string]map[string]*telemetryDayPoint), providerHourly: make(map[string]map[string]*telemetryDayPoint),
 		sourceDaily: make(map[string]map[string]float64), projectDaily: make(map[string]map[string]float64),
 		mcpDaily: make(map[string]map[string]float64), clientDaily: make(map[string]map[string]float64),
 		clientTokens: make(map[string]map[string]float64), sourceSessions: make(map[string]map[string]int),
@@ -503,19 +505,12 @@ func (a *usageAccumulator) apply(e usageViewEvent, sign float64) {
 			a.activity.TotalCostToday += sign * e.Cost
 		}
 
-		d := ensureMapValue(a.daily, day, func() *telemetryDayPoint { return &telemetryDayPoint{Day: day} })
-		accumulateUsagePeriod(d, e, sign)
-		if hour := usageEventHour(e.OccurredAt); hour != "" {
-			h := ensureMapValue(a.hourly, hour, func() *telemetryDayPoint { return &telemetryDayPoint{Day: hour} })
-			accumulateUsagePeriod(h, e, sign)
-			if e.CostKnown {
-				h.CostSamples += int(sign)
-			} else {
-				h.CostMissing += int(sign)
-				// Preserve daily legacy totals, but do not present invalid hourly cost as observed.
-				h.CostUSD -= sign * e.Cost
-			}
+		accumulateDailyHourly(a.daily, a.hourly, day, e, sign)
+		if a.providerDaily[provider] == nil {
+			a.providerDaily[provider] = make(map[string]*telemetryDayPoint)
+			a.providerHourly[provider] = make(map[string]*telemetryDayPoint)
 		}
+		accumulateDailyHourly(a.providerDaily[provider], a.providerHourly[provider], day, e, sign)
 		addDaily(a.modelDaily, sanitizeMetricID(model), day, sign*requests)
 		addDaily(a.sourceDaily, sanitizeMetricID(client), day, sign*requests)
 		addDaily(a.clientDaily, sanitizeMetricID(client), day, sign*requests)
@@ -650,18 +645,16 @@ func (a *usageAccumulator) snapshot() *telemetryUsageAgg {
 		}
 	}
 	sort.Slice(agg.Languages, func(i, j int) bool { return agg.Languages[i].Requests > agg.Languages[j].Requests })
-	for _, v := range a.daily {
-		if v.Requests != 0 {
-			agg.Daily = append(agg.Daily, *v)
+	agg.Daily = finalizeDailyPoints(a.daily)
+	agg.Hourly = finalizeHourlyPoints(a.hourly)
+	for provider, daily := range a.providerDaily {
+		if points := finalizeDailyPoints(daily); len(points) > 0 {
+			agg.ProviderDaily[provider] = points
+		}
+		if points := finalizeHourlyPoints(a.providerHourly[provider]); len(points) > 0 {
+			agg.ProviderHourly[provider] = points
 		}
 	}
-	sort.Slice(agg.Daily, func(i, j int) bool { return agg.Daily[i].Day < agg.Daily[j].Day })
-	for _, v := range a.hourly {
-		if v.TokenSplitSamples+v.TokenSplitMissing > 0 {
-			agg.Hourly = append(agg.Hourly, *v)
-		}
-	}
-	sort.Slice(agg.Hourly, func(i, j int) bool { return agg.Hourly[i].Day < agg.Hourly[j].Day })
 	agg.Activity = a.activity
 	agg.CodeStats = a.codeStats
 	agg.MCPServers = buildMCPAgg(agg.Tools)
@@ -736,6 +729,45 @@ func usageEventHour(value string) string {
 		return ""
 	}
 	return at.UTC().Truncate(time.Hour).Format(time.RFC3339)
+}
+
+// accumulateDailyHourly adds an event to one daily and one hourly bucket set.
+func accumulateDailyHourly(daily, hourly map[string]*telemetryDayPoint, day string, e usageViewEvent, sign float64) {
+	d := ensureMapValue(daily, day, func() *telemetryDayPoint { return &telemetryDayPoint{Day: day} })
+	accumulateUsagePeriod(d, e, sign)
+	if hour := usageEventHour(e.OccurredAt); hour != "" {
+		h := ensureMapValue(hourly, hour, func() *telemetryDayPoint { return &telemetryDayPoint{Day: hour} })
+		accumulateUsagePeriod(h, e, sign)
+		if e.CostKnown {
+			h.CostSamples += int(sign)
+		} else {
+			h.CostMissing += int(sign)
+			// Preserve daily legacy totals, but do not present invalid hourly cost as observed.
+			h.CostUSD -= sign * e.Cost
+		}
+	}
+}
+
+func finalizeDailyPoints(in map[string]*telemetryDayPoint) []telemetryDayPoint {
+	var out []telemetryDayPoint
+	for _, v := range in {
+		if v.Requests != 0 {
+			out = append(out, *v)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Day < out[j].Day })
+	return out
+}
+
+func finalizeHourlyPoints(in map[string]*telemetryDayPoint) []telemetryDayPoint {
+	var out []telemetryDayPoint
+	for _, v := range in {
+		if v.TokenSplitSamples+v.TokenSplitMissing > 0 {
+			out = append(out, *v)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Day < out[j].Day })
+	return out
 }
 
 func accumulateUsagePeriod(point *telemetryDayPoint, event usageViewEvent, sign float64) {
