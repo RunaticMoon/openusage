@@ -18,6 +18,19 @@ func queryHourlyTotals(ctx context.Context, db *sql.DB, filter usageFilter) ([]t
 }
 
 func queryUsagePeriodTotals(ctx context.Context, db *sql.DB, filter usageFilter, hourly bool) ([]telemetryDayPoint, error) {
+	byKey, err := queryUsagePeriodPartitions(ctx, db, filter, hourly, "''")
+	if err != nil {
+		return nil, err
+	}
+	return byKey[""], nil
+}
+
+// queryProviderPeriodTotals returns daily or hourly totals for each upstream provider.
+func queryProviderPeriodTotals(ctx context.Context, db *sql.DB, filter usageFilter, hourly bool) (map[string][]telemetryDayPoint, error) {
+	return queryUsagePeriodPartitions(ctx, db, filter, hourly, usageProviderNameSQL)
+}
+
+func queryUsagePeriodPartitions(ctx context.Context, db *sql.DB, filter usageFilter, hourly bool, partition string) (map[string][]telemetryDayPoint, error) {
 	usageCTE, whereArgs := dedupedUsageCTE(filter)
 	bucket, costs, costSamples, costMissing := "date(occurred_at)", "SUM(COALESCE(cost_usd, 0))", "0", "0"
 	if hourly {
@@ -35,6 +48,7 @@ func queryUsagePeriodTotals(ctx context.Context, db *sql.DB, filter usageFilter,
 	dailyTimeFilter := ""
 	query := usageCTE + fmt.Sprintf(`
 		SELECT
+			%s AS partition_key,
 			%s AS day,
 			%s AS cost_usd,
 			SUM(COALESCE(requests, 1)) AS requests,
@@ -48,23 +62,24 @@ func queryUsagePeriodTotals(ctx context.Context, db *sql.DB, filter usageFilter,
 		WHERE 1=1
 		  AND event_type = 'message_usage'
 		  AND status != 'error'%s
-		GROUP BY day
-		ORDER BY day ASC
-	`, bucket, costs, total, known, total, cached, known, cached, known, known, costSamples, costMissing, dailyTimeFilter)
+		GROUP BY partition_key, day
+		ORDER BY partition_key ASC, day ASC
+	`, partition, bucket, costs, total, known, total, cached, known, cached, known, known, costSamples, costMissing, dailyTimeFilter)
 	rows, err := db.QueryContext(ctx, query, whereArgs...)
 	if err != nil {
 		return nil, fmt.Errorf("canonical usage daily query: %w", err)
 	}
 	defer rows.Close()
 
-	var out []telemetryDayPoint
+	out := make(map[string][]telemetryDayPoint)
 	for rows.Next() {
+		var key string
 		var row telemetryDayPoint
-		if err := rows.Scan(&row.Day, &row.CostUSD, &row.Requests, &row.Tokens,
+		if err := rows.Scan(&key, &row.Day, &row.CostUSD, &row.Requests, &row.Tokens,
 			&row.WorkTokens, &row.CachedTokens, &row.TokenSplitSamples, &row.TokenSplitMissing, &row.CostSamples, &row.CostMissing); err != nil {
 			return nil, fmt.Errorf("scan canonical usage daily row: %w", err)
 		}
-		out = append(out, row)
+		out[key] = append(out[key], row)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterating rows: %w", err)

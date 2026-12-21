@@ -84,6 +84,26 @@ Older collectors and daily-only providers remain valid but cannot supply hourly
 curves. Consumers can combine hours into larger intervals, retaining missing and
 partial coverage; they must not invent hours from daily totals.
 
+### Per-provider period history
+
+Canonical telemetry snapshots (all except Codex) also partition the same daily and
+hourly totals by upstream provider, the key already used by the window counters
+`provider_<id>_*`. For DeepSeek Harness this is the configured route, for example
+`coralbricks` (pay-per-token) and `coralbricks_sub` (subscription). Both
+`daily_series` and `hourly_series` may contain:
+
+| Key | Value |
+|---|---|
+| `provider_<id>_requests` | Observed usage requests |
+| `provider_<id>_tokens` | Deduplicated total tokens, including cache |
+| `provider_<id>_work_tokens` | Total minus cache reads and writes, for buckets with a known split |
+| `provider_<id>_cached_tokens` | Cache reads plus writes, for buckets with a known split |
+| `provider_<id>_token_split_partial` | `1` when only some events have a known token split |
+
+`<id>` is the sanitized provider ID. Provider IDs that sanitize to the same key are
+merged per bucket. Each series is a breakdown of the `analytics_*` totals, so never
+add it to them. These keys are additive, and older collectors do not produce them.
+
 ### Rate limits
 
 Providers may expose any combination of:

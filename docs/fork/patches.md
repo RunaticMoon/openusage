@@ -33,6 +33,8 @@ identity. None of these rows implies merge approval or production installation.
 
 | Claude Code Keychain OAuth | Report 5h/7d Claude quotas from macOS collectors, where Claude Code stores its OAuth credential in the Keychain instead of `~/.claude/.credentials.json`. [Provider contract](../site/docs/providers/claude-code.md#5h--7d-utilization-gauge-usage_five_hour-usage_seven_day). | `fix/claude-keychain-oauth-20261029`; the reviewed PR HEAD and native artifact metadata identify this patch. | File-first precedence, signed-out/missing-file fallback, expired-token rejection, secret-free errors; tests stub the Keychain. Read-only `security` lookup for the default service and current user; no credential writes, wire/schema change or implied deployment. |
 
+| Per-provider period history | Partition canonical daily/hourly totals by upstream provider so DSH routes such as CoralBricks pay-per-token and subscription chart separately. [Fields](../site/docs/concepts/snapshots.md#per-provider-period-history). | `feat/dsh-provider-period-series`; the reviewed PR HEAD and native artifact metadata identify this patch. | SQL/incremental parity, failed-event exclusion, daily/hourly buckets, cache split and stale-series cleanup tests. Additive `provider_<id>_*` series keys; no SQLite migration, Hub change or implied deployment. |
+
 Any later integration corrections must be added with their actual commit/PR
 and JSON compatibility evidence when ready. Do not mark a planned field as
 already delivered. Native CI links

@@ -38,12 +38,14 @@ func validateMaterializedTable(name string) error {
 
 func newTelemetryUsageAgg() *telemetryUsageAgg {
 	return &telemetryUsageAgg{
-		ModelDaily:   make(map[string][]core.TimePoint),
-		SourceDaily:  make(map[string][]core.TimePoint),
-		ProjectDaily: make(map[string][]core.TimePoint),
-		MCPDaily:     make(map[string][]core.TimePoint),
-		ClientDaily:  make(map[string][]core.TimePoint),
-		ClientTokens: make(map[string][]core.TimePoint),
+		ModelDaily:     make(map[string][]core.TimePoint),
+		SourceDaily:    make(map[string][]core.TimePoint),
+		ProjectDaily:   make(map[string][]core.TimePoint),
+		MCPDaily:       make(map[string][]core.TimePoint),
+		ClientDaily:    make(map[string][]core.TimePoint),
+		ClientTokens:   make(map[string][]core.TimePoint),
+		ProviderDaily:  make(map[string][]telemetryDayPoint),
+		ProviderHourly: make(map[string][]telemetryDayPoint),
 	}
 }
 
