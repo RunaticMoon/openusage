@@ -35,6 +35,8 @@ identity. None of these rows implies merge approval or production installation.
 
 | Per-provider period history | Partition canonical daily/hourly totals by upstream provider so DSH routes such as CoralBricks pay-per-token and subscription chart separately. [Fields](../site/docs/concepts/snapshots.md#per-provider-period-history). | `feat/dsh-provider-period-series`; the reviewed PR HEAD and native artifact metadata identify this patch. | SQL/incremental parity, failed-event exclusion, daily/hourly buckets, cache split and stale-series cleanup tests. Additive `provider_<id>_*` series keys; no SQLite migration, Hub change or implied deployment. |
 
+| Claude Code append during a rebuild | Recompute a transcript's cached totals when records are appended in the same poll in which another transcript is rewritten. Previously the stale partial was reused, which miscounted usage or stopped the daemon with an index panic (`conversation_usage.go`). Upstream `main` still has the defect as of 2026-12-23. | `fix/claude-append-with-rebuild`; the reviewed PR HEAD and native artifact metadata identify this patch. | Incremental-versus-full-parse regression for an append plus a rewrite in one poll. No schema, wire or accounting contract change. |
+
 Any later integration corrections must be added with their actual commit/PR
 and JSON compatibility evidence when ready. Do not mark a planned field as
 already delivered. Native CI links

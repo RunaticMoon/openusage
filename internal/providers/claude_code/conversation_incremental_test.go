@@ -1,6 +1,7 @@
 package claude_code
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -29,6 +30,18 @@ func TestReadConversationJSONL_IncrementalEdgeCases(t *testing.T) {
 	warm := newGoldenProvider()
 	now := goldenNow
 	live := filepath.Join(primary, "repo-a", "sess-a.jsonl")
+	other := filepath.Join(primary, "repo-a", "sess-other.jsonl")
+	// Each rewrite is shorter than the last, so the reader starts over.
+	rewriteOther := func(lines int) {
+		var ls []fxLine
+		for n := range lines {
+			id := fmt.Sprintf("o%d-%d", lines, n)
+			ls = append(ls, fxLine{ts: now.Add(-time.Duration(10*lines-n) * time.Minute), sess: "sess-other", req: id, msg: "m-" + id,
+				cwd: "/work/repo-a", model: "claude-sonnet-4-5", in: 5, out: 6})
+		}
+		writeFixtureFile(t, other, ls)
+	}
+	rewriteOther(3)
 	fetchConversationDump(t, warm, primary, alt)
 
 	// One streamed assistant message: every line repeats message id and
@@ -78,6 +91,15 @@ func TestReadConversationJSONL_IncrementalEdgeCases(t *testing.T) {
 			l := next
 			l.req, l.msg, l.ts = "s5", "m-s5", now.Add(-10*time.Second)
 			appendFixtureLines(t, live, l)
+		}},
+		// Leaves every file with a partial from a rebuild.
+		{"another file is rewritten", false, func() { rewriteOther(2) }},
+		// The rebuild must not reuse the partial the appended file had before.
+		{"append while another file is rewritten", false, func() {
+			l := next
+			l.req, l.msg, l.ts = "s6", "m-s6", now.Add(-5*time.Second)
+			appendFixtureLines(t, live, l)
+			rewriteOther(1)
 		}},
 	}
 	for _, step := range steps {
