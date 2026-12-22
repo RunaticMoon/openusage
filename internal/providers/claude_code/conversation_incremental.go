@@ -223,6 +223,8 @@ func (f *conversationFile) appendRecords(raw []conversationRecord) {
 	for i := oldLen; i < len(e.records); i++ {
 		f.indexRecord(i)
 	}
+	// Another file may force a rebuild in this poll, and rebuild reuses partials.
+	e.allTime = nil
 	f.change = fileChange{kind: fileAppended, oldLen: oldLen, modified: modified}
 }
 
